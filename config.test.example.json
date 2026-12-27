@@ -3,11 +3,19 @@
     "port": 18080
   },
   "mysql": {
-    "host": "127.0.0.1",
-    "port": 3306,
-    "user": "CHANGE_ME",
-    "password": "CHANGE_ME",
-    "database": "CHANGE_ME"
+    "database": "CHANGE_ME",
+    "master": {
+      "host": "127.0.0.1",
+      "port": 3306,
+      "user": "CHANGE_ME",
+      "password": "CHANGE_ME"
+    },
+    "replica": {
+      "host": "127.0.0.1",
+      "port": 3306,
+      "user": "CHANGE_ME",
+      "password": "CHANGE_ME"
+    }
   },
   "logger": {
     "level": "info",

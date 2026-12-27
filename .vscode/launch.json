@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug dictcore",
+      "type": "go",
+      "request": "attach",
+      "mode": "remote",
+      "debugAdapter": "dlv-dap",
+      "substitutePath": [
+        { "from": "${workspaceFolder}", "to": "/workspace" }
+      ],
+      "port": 40000,
+      "host": "127.0.0.1",
+      "preLaunchTask": "dictcore: debug"
+    }
+  ]
+}

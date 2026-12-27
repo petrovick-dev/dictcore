@@ -1,2 +1,4 @@
 config.json
 config.test.json
+bin/
+__debug_bin*

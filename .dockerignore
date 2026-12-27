@@ -1,0 +1,12 @@
+**
+!go.mod
+!go.sum
+!*.go
+!car/
+!car/**/*.go
+!cmd/
+!cmd/**/*.go
+!internal/
+!internal/**/*.go
+!internal/persistence/mysql/migrations/*.sql
+**/config*.json

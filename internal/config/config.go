@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
-
-	"github.com/go-sql-driver/mysql"
+	"strings"
 )
 
 // Config contains all runtime settings required by dictcore.
@@ -24,13 +22,19 @@ type HTTPConfig struct {
 	Port int `json:"port"`
 }
 
-// MySQLConfig contains MySQL connection settings.
+// MySQLConfig uses the same schema on the master and the read replica.
 type MySQLConfig struct {
+	Database string        `json:"database"`
+	Master   MySQLEndpoint `json:"master"`
+	Replica  MySQLEndpoint `json:"replica"`
+}
+
+// MySQLEndpoint describes one server address and its credentials.
+type MySQLEndpoint struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	User     string `json:"user"`
 	Password string `json:"password"`
-	Database string `json:"database"`
 }
 
 // LoggerConfig contains application logging settings.
@@ -71,11 +75,14 @@ func (c Config) Validate() error {
 	if c.HTTP.Port < 1 || c.HTTP.Port > 65535 {
 		return errors.New("http.port must be between 1 and 65535")
 	}
-	if c.MySQL.Host == "" || c.MySQL.User == "" || c.MySQL.Database == "" {
-		return errors.New("mysql.host, mysql.user and mysql.database are required")
+	if strings.TrimSpace(c.MySQL.Database) == "" {
+		return errors.New("mysql.database is required")
 	}
-	if c.MySQL.Port < 1 || c.MySQL.Port > 65535 {
-		return errors.New("mysql.port must be between 1 and 65535")
+	if err := c.MySQL.Master.validate("mysql.master"); err != nil {
+		return err
+	}
+	if err := c.MySQL.Replica.validate("mysql.replica"); err != nil {
+		return err
 	}
 	if c.Logger.Level == "" {
 		return errors.New("logger.level is required")
@@ -86,15 +93,15 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// DSN returns the MySQL data source name represented by the configuration.
-func (c MySQLConfig) DSN() string {
-	return (&mysql.Config{
-		User:                 c.User,
-		Passwd:               c.Password,
-		Net:                  "tcp",
-		Addr:                 c.Host + ":" + strconv.Itoa(c.Port),
-		DBName:               c.Database,
-		ParseTime:            true,
-		AllowNativePasswords: true,
-	}).FormatDSN()
+func (e MySQLEndpoint) validate(path string) error {
+	if strings.TrimSpace(e.Host) == "" {
+		return fmt.Errorf("%s.host is required", path)
+	}
+	if e.Port < 1 || e.Port > 65535 {
+		return fmt.Errorf("%s.port must be between 1 and 65535", path)
+	}
+	if strings.TrimSpace(e.User) == "" {
+		return fmt.Errorf("%s.user is required", path)
+	}
+	return nil
 }

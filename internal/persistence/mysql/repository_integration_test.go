@@ -2,13 +2,12 @@ package mysql
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/petrovick-dev/dictcore/car"
 	"github.com/petrovick-dev/dictcore/internal/config"
 )
@@ -22,55 +21,78 @@ func TestRepositoryMySQLIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db, err := sql.Open("mysql", cfg.MySQL.DSN())
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	pools, err := Open(ctx, cfg.MySQL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
-	db.SetMaxOpenConns(4)
-	db.SetMaxIdleConns(2)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := ApplyMigrations(ctx, db); err != nil {
+	t.Cleanup(func() { _ = pools.Close() })
+	if err := pools.ApplyMigrations(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	repository := NewRepository(db)
+	repository := NewRepository(pools)
 	created, err := repository.Create(ctx, car.Car{Brand: "Integration", Model: "Test", Year: 2026, Color: "blue"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = repository.Delete(context.Background(), created.ID) })
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := repository.Delete(cleanupCtx, created.ID); err != nil && !errors.Is(err, car.ErrNotFound) {
+			t.Error(err)
+		}
+	})
 
-	got, err := repository.Get(ctx, created.ID)
-	if err != nil || got != created {
-		t.Fatalf("get = %#v, %v", got, err)
-	}
+	awaitReplica(t, ctx, func() (bool, error) {
+		got, err := repository.Get(ctx, created.ID)
+		if errors.Is(err, car.ErrNotFound) {
+			return false, nil
+		}
+		return got == created, err
+	})
 	updated, err := repository.Update(ctx, created.ID, car.Car{Brand: "Integration", Model: "Updated", Year: 2026, Color: "red"})
 	if err != nil || updated.ID != created.ID || updated.Model != "Updated" {
 		t.Fatalf("update = %#v, %v", updated, err)
 	}
-	values, err := repository.List(ctx)
-	if err != nil || !containsCar(values, updated.ID) {
-		t.Fatalf("list = %#v, %v", values, err)
+	if got, err := repository.Update(ctx, updated.ID, updated); err != nil || got != updated {
+		t.Fatalf("unchanged update = %#v, %v", got, err)
 	}
+	awaitReplica(t, ctx, func() (bool, error) {
+		values, err := repository.List(ctx)
+		return slices.Contains(values, updated), err
+	})
 	if err := repository.Delete(ctx, created.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repository.Get(ctx, created.ID); !errors.Is(err, car.ErrNotFound) {
-		t.Fatalf("get deleted = %v", err)
+	if _, err := repository.Update(ctx, created.ID, updated); !errors.Is(err, car.ErrNotFound) {
+		t.Fatalf("update deleted = %v", err)
 	}
+	awaitReplica(t, ctx, func() (bool, error) {
+		_, err := repository.Get(ctx, created.ID)
+		if errors.Is(err, car.ErrNotFound) {
+			return true, nil
+		}
+		return false, err
+	})
 }
 
-func containsCar(values []car.Car, id string) bool {
-	for _, value := range values {
-		if value.ID == id {
-			return true
+// Only the integration test waits for replication. The API returns each read as-is.
+func awaitReplica(t *testing.T, ctx context.Context, ready func() (bool, error)) {
+	t.Helper()
+	for {
+		ok, err := ready()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for replica: %v", ctx.Err())
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return false
 }

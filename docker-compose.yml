@@ -1,33 +1,29 @@
-services:
-  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_ROOT_PASSWORD: root_dev_only
-      MYSQL_DATABASE: dict_core
-      MYSQL_USER: dict_core
-      MYSQL_PASSWORD: dict_core_dev
-    ports:
-      - "3306:3306"
-    volumes:
-      - dict_core_mysql:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "dict_core", "-pdict_core_dev"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+networks:
+  shared-services:
+    name: shared-network
+    external: true
 
+services:
   dictcore:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["/usr/local/bin/dictcore", "/etc/dictcore/config.json"]
+      target: dev
+    container_name: dictcore
+    working_dir: /workspace
+    command: ${DICTCORE_COMMAND:-go run ./cmd/dictcore ./config.json}
     volumes:
-      - ./config.json:/etc/dictcore/config.json:ro
-    depends_on:
-      mysql:
-        condition: service_healthy
+      - .:/workspace:ro
+    networks:
+      - shared-services
     ports:
-      - "8080:8080"
-
-volumes:
-  dict_core_mysql:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:40000:40000"
+    healthcheck:
+      # Check the API listener without triggering HTTP breakpoints during a session.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3

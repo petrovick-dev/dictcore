@@ -3,11 +3,19 @@
     "port": 8080
   },
   "mysql": {
-    "host": "mysql",
-    "port": 3306,
-    "user": "dict_core",
-    "password": "dict_core_dev",
-    "database": "dict_core"
+    "database": "dict_core",
+    "master": {
+      "host": "mysql",
+      "port": 3306,
+      "user": "dict_core",
+      "password": "dict_core_dev"
+    },
+    "replica": {
+      "host": "mysql",
+      "port": 3306,
+      "user": "dict_core",
+      "password": "dict_core_dev"
+    }
   },
   "logger": {
     "level": "info",

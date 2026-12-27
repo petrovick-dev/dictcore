@@ -3,14 +3,13 @@ package main
 
 import (
 	"context"
-	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"strconv"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/petrovick-dev/dictcore/car"
 	"github.com/petrovick-dev/dictcore/internal/config"
 	"github.com/petrovick-dev/dictcore/internal/httpapi"
@@ -25,28 +24,26 @@ func main() {
 	if err != nil {
 		log.Fatalf("cannot load configuration: %v", err)
 	}
-	db, err := sql.Open("mysql", cfg.MySQL.DSN())
-	if err != nil {
-		log.Fatalf("cannot open MySQL pool: %v", err)
+	if err := run(cfg); err != nil {
+		log.Fatal(err)
 	}
-	defer db.Close()
-	db.SetMaxOpenConns(10)
-	db.SetMaxIdleConns(5)
-	db.SetConnMaxLifetime(30 * time.Minute)
-	db.SetConnMaxIdleTime(5 * time.Minute)
+}
 
-	pingContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func run(cfg config.Config) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := db.PingContext(pingContext); err != nil {
-		log.Fatalf("cannot connect to MySQL: %v", err)
+	pools, err := mysqlpersistence.Open(ctx, cfg.MySQL)
+	if err != nil {
+		return err
 	}
-	if err := mysqlpersistence.ApplyMigrations(pingContext, db); err != nil {
-		log.Fatalf("cannot apply MySQL migrations: %v", err)
+	defer pools.Close()
+	if err := pools.ApplyMigrations(ctx); err != nil {
+		return fmt.Errorf("cannot apply MySQL migrations: %w", err)
 	}
 
-	repository := mysqlpersistence.NewRepository(db)
+	repository := mysqlpersistence.NewRepository(pools)
 	service := car.NewService(repository)
 	address := ":" + strconv.Itoa(cfg.HTTP.Port)
 	log.Printf("dictcore listening on %s", address)
-	log.Fatal(http.ListenAndServe(address, httpapi.New(service)))
+	return http.ListenAndServe(address, httpapi.New(service))
 }

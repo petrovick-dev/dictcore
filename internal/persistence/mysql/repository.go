@@ -19,14 +19,24 @@ const (
 	deleteQuery = `DELETE FROM cars WHERE id = ?`
 )
 
-// Repository persists cars in MySQL through database/sql.
-type Repository struct {
-	db *sql.DB
+type reader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// NewRepository returns a MySQL car repository backed by the given database.
-func NewRepository(db *sql.DB) *Repository {
-	return &Repository{db: db}
+type writer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// Repository reads cars from the replica and writes them to the master.
+type Repository struct {
+	replica reader
+	master  writer
+}
+
+// NewRepository limits each pool to the operations allowed for its role.
+func NewRepository(pools *Pools) *Repository {
+	return &Repository{replica: pools.replica, master: pools.master}
 }
 
 // Create validates and persists a car in MySQL.
@@ -39,7 +49,7 @@ func (r *Repository) Create(ctx context.Context, value car.Car) (car.Car, error)
 		return car.Car{}, err
 	}
 	value.ID = id
-	if _, err := r.db.ExecContext(ctx, createQuery, value.ID, value.Brand, value.Model, value.Year, value.Color); err != nil {
+	if _, err := r.master.ExecContext(ctx, createQuery, value.ID, value.Brand, value.Model, value.Year, value.Color); err != nil {
 		return car.Car{}, err
 	}
 	return value, nil
@@ -51,7 +61,7 @@ func (r *Repository) Get(ctx context.Context, id string) (car.Car, error) {
 		return car.Car{}, car.ErrInvalidID
 	}
 	var value car.Car
-	err := r.db.QueryRowContext(ctx, getQuery, id).Scan(&value.ID, &value.Brand, &value.Model, &value.Year, &value.Color)
+	err := r.replica.QueryRowContext(ctx, getQuery, id).Scan(&value.ID, &value.Brand, &value.Model, &value.Year, &value.Color)
 	if errors.Is(err, sql.ErrNoRows) {
 		return car.Car{}, car.ErrNotFound
 	}
@@ -63,7 +73,7 @@ func (r *Repository) Get(ctx context.Context, id string) (car.Car, error) {
 
 // List retrieves all cars from MySQL in identifier order.
 func (r *Repository) List(ctx context.Context) ([]car.Car, error) {
-	rows, err := r.db.QueryContext(ctx, listQuery)
+	rows, err := r.replica.QueryContext(ctx, listQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -91,23 +101,16 @@ func (r *Repository) Update(ctx context.Context, id string, value car.Car) (car.
 	if err := value.Validate(); err != nil {
 		return car.Car{}, err
 	}
-	result, err := r.db.ExecContext(ctx, updateQuery, value.Brand, value.Model, value.Year, value.Color, id)
+	result, err := r.master.ExecContext(ctx, updateQuery, value.Brand, value.Model, value.Year, value.Color, id)
 	if err != nil {
 		return car.Car{}, err
 	}
-	affected, err := result.RowsAffected()
+	matched, err := result.RowsAffected()
 	if err != nil {
 		return car.Car{}, err
 	}
-	if affected == 0 {
-		var exists int
-		err := r.db.QueryRowContext(ctx, `SELECT 1 FROM cars WHERE id = ?`, id).Scan(&exists)
-		if errors.Is(err, sql.ErrNoRows) {
-			return car.Car{}, car.ErrNotFound
-		}
-		if err != nil {
-			return car.Car{}, err
-		}
+	if matched == 0 {
+		return car.Car{}, car.ErrNotFound
 	}
 	value.ID = id
 	return value, nil
@@ -118,7 +121,7 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 	if id == "" {
 		return car.ErrInvalidID
 	}
-	result, err := r.db.ExecContext(ctx, deleteQuery, id)
+	result, err := r.master.ExecContext(ctx, deleteQuery, id)
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,6 @@ package mysql
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"fmt"
 )
@@ -17,8 +16,9 @@ type migration struct {
 
 var migrations = []migration{{version: "001", file: "migrations/001_create_cars.sql"}}
 
-// ApplyMigrations applies all embedded, not-yet-applied schema versions.
-func ApplyMigrations(ctx context.Context, db *sql.DB) error {
+// ApplyMigrations manages the schema and its version history on the master.
+func (p *Pools) ApplyMigrations(ctx context.Context) error {
+	db := p.master
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version VARCHAR(32) NOT NULL PRIMARY KEY,
 		applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
