@@ -1,0 +1,21 @@
+{
+  "http": {
+    "port": 18080
+  },
+  "mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "CHANGE_ME",
+    "password": "CHANGE_ME",
+    "database": "CHANGE_ME"
+  },
+  "logger": {
+    "level": "info",
+    "opensearch": {
+      "url": "http://127.0.0.1:9200",
+      "index": "dictcore-test-logs",
+      "username": "",
+      "password": ""
+    }
+  }
+}

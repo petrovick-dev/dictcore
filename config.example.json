@@ -1,0 +1,21 @@
+{
+  "http": {
+    "port": 8080
+  },
+  "mysql": {
+    "host": "mysql",
+    "port": 3306,
+    "user": "dict_core",
+    "password": "dict_core_dev",
+    "database": "dict_core"
+  },
+  "logger": {
+    "level": "info",
+    "opensearch": {
+      "url": "http://opensearch:9200",
+      "index": "dictcore-logs",
+      "username": "",
+      "password": ""
+    }
+  }
+}
