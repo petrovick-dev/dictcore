@@ -1,0 +1,13 @@
+root = "/workspace"
+tmp_dir = "/tmp/dictcore-air"
+
+[build]
+cmd = "./scripts/build-debug.sh"
+entrypoint = ["dlv", "exec", "--headless", "--listen=:40000", "--api-version=2", "--accept-multiclient", "--continue", "/tmp/dictcore-air/dictcore-debug", "--", "./config.json"]
+delay = 500
+send_interrupt = true
+kill_delay = 500
+stop_on_error = true
+include_ext = ["go", "json", "toml"]
+exclude_dir = [".git", "bin", "tmp"]
+exclude_regex = ["_test\\.go"]

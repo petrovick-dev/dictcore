@@ -39,16 +39,7 @@ type MySQLEndpoint struct {
 
 // LoggerConfig contains application logging settings.
 type LoggerConfig struct {
-	Level      string           `json:"level"`
-	OpenSearch OpenSearchConfig `json:"opensearch"`
-}
-
-// OpenSearchConfig contains OpenSearch logging settings.
-type OpenSearchConfig struct {
-	URL      string `json:"url"`
-	Index    string `json:"index"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Level string `json:"level"`
 }
 
 // Load reads and validates the only runtime input accepted by the application.
@@ -60,7 +51,6 @@ func Load(path string) (Config, error) {
 
 	var cfg Config
 	decoder := json.NewDecoder(bytes.NewReader(contents))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config file %q: %w", path, err)
 	}
@@ -86,9 +76,6 @@ func (c Config) Validate() error {
 	}
 	if c.Logger.Level == "" {
 		return errors.New("logger.level is required")
-	}
-	if c.Logger.OpenSearch.URL == "" || c.Logger.OpenSearch.Index == "" {
-		return errors.New("logger.opensearch.url and logger.opensearch.index are required")
 	}
 	return nil
 }

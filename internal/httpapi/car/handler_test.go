@@ -1,4 +1,4 @@
-package httpapi
+package carapi
 
 import (
 	"context"
@@ -9,17 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/petrovick-dev/dictcore/car"
+	domaincar "github.com/petrovick-dev/dictcore/car"
+	"github.com/petrovick-dev/dictcore/internal/httpapi/middleware"
 	"github.com/petrovick-dev/dictcore/internal/persistence/memory"
+	pixlogger "github.com/petrovick-dev/pix-logger"
 )
 
 func TestHandlerCRUD(t *testing.T) {
-	handler := New(car.NewService(memory.NewRepository()))
+	handler := New(domaincar.NewService(memory.NewRepository())).Routes()
 	created := request(t, handler, http.MethodPost, "/cars", `{"brand":"Ford","model":"Fiesta","year":2020,"color":"blue"}`)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create status = %d", created.Code)
 	}
-	var value car.Car
+	var value domaincar.Car
 	decodeResponse(t, created, &value)
 	if value.ID == "" {
 		t.Fatal("create did not return an id")
@@ -47,8 +49,30 @@ func TestHandlerCRUD(t *testing.T) {
 	}
 }
 
+func TestHandlerEmitsRequestLog(t *testing.T) {
+	logger := &recordingLogger{}
+	resource := New(domaincar.NewService(memory.NewRepository())).Routes()
+	handler := middleware.RequestLogger(resource, logger)
+	request(t, handler, http.MethodGet, "/cars", "")
+	if logger.messages != 3 || logger.last != "HTTP request finished" {
+		t.Fatalf("logger messages=%d last=%q", logger.messages, logger.last)
+	}
+	if len(logger.records) != 3 {
+		t.Fatalf("logger records=%d", len(logger.records))
+	}
+	firstID, ok := logger.records[0]["requestId"].(string)
+	if !ok || firstID == "" {
+		t.Fatalf("missing request id: %#v", logger.records[0])
+	}
+	for index, record := range logger.records[1:] {
+		if record["requestId"] != firstID {
+			t.Fatalf("record %d request id = %#v, want %q", index+1, record["requestId"], firstID)
+		}
+	}
+}
+
 func TestHandlerValidationAndMalformedJSON(t *testing.T) {
-	handler := New(car.NewService(memory.NewRepository()))
+	handler := New(domaincar.NewService(memory.NewRepository())).Routes()
 	for _, body := range []string{`{"brand":"Ford","model":"Fiesta","year":1885,"color":"blue"}`, `{`, `{"brand":"Ford","model":"Fiesta","year":2020,"color":"blue"} {}`} {
 		response := request(t, handler, http.MethodPost, "/cars", body)
 		if response.Code != http.StatusBadRequest {
@@ -59,7 +83,7 @@ func TestHandlerValidationAndMalformedJSON(t *testing.T) {
 
 func TestHandlerMapsRepositoryFailureToInternalServerError(t *testing.T) {
 	response := httptest.NewRecorder()
-	handler := New(car.NewService(failingRepository{}))
+	handler := New(failingRepository{}).Routes()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/cars", nil))
 	if response.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", response.Code)
@@ -83,16 +107,40 @@ func decodeResponse(t *testing.T, response *httptest.ResponseRecorder, destinati
 
 type failingRepository struct{}
 
-func (failingRepository) Create(context.Context, car.Car) (car.Car, error) {
-	return car.Car{}, errors.New("database down")
+type recordingLogger struct {
+	messages int
+	last     string
+	records  []pixlogger.Fields
 }
-func (failingRepository) Get(context.Context, string) (car.Car, error) {
-	return car.Car{}, errors.New("database down")
+
+func (l *recordingLogger) Info(message string, fields ...pixlogger.Fields) error {
+	l.messages++
+	l.last = message
+	if len(fields) > 0 {
+		l.records = append(l.records, fields[0])
+	}
+	return nil
 }
-func (failingRepository) List(context.Context) ([]car.Car, error) {
+
+func (l *recordingLogger) Error(message string, fields ...pixlogger.Fields) error {
+	l.messages++
+	l.last = message
+	if len(fields) > 0 {
+		l.records = append(l.records, fields[0])
+	}
+	return nil
+}
+
+func (failingRepository) Create(context.Context, domaincar.Car) (domaincar.Car, error) {
+	return domaincar.Car{}, errors.New("database down")
+}
+func (failingRepository) Get(context.Context, string) (domaincar.Car, error) {
+	return domaincar.Car{}, errors.New("database down")
+}
+func (failingRepository) List(context.Context) ([]domaincar.Car, error) {
 	return nil, errors.New("database down")
 }
-func (failingRepository) Update(context.Context, string, car.Car) (car.Car, error) {
-	return car.Car{}, errors.New("database down")
+func (failingRepository) Update(context.Context, string, domaincar.Car) (domaincar.Car, error) {
+	return domaincar.Car{}, errors.New("database down")
 }
 func (failingRepository) Delete(context.Context, string) error { return errors.New("database down") }

@@ -1,7 +1,9 @@
+DICTCORE_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || printf 'dev')
+
 .PHONY: build down setup up debug logs
 
 build:
-	docker compose build
+	DICTCORE_VERSION=$(DICTCORE_VERSION) docker compose build
 
 down:
 	docker compose down

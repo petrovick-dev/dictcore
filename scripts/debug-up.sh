@@ -7,9 +7,12 @@ project_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
 cd "$project_dir"
 
-# Compose selects the command. Only config.json is passed to the application.
-debug_command="dlv debug --headless --listen=:40000 --api-version=2 --accept-multiclient --continue --output=/tmp/dictcore-debug ./cmd/dictcore -- ./config.json"
-if ! DICTCORE_COMMAND="$debug_command" docker compose up -d --wait --wait-timeout 90 dictcore; then
+dictcore_version=$(git describe --tags --always --dirty 2>/dev/null || printf 'dev')
+
+# Compose selects the command. Air rebuilds the debug binary and restarts
+# Delve whenever a watched source or configuration file changes.
+debug_command="air -c .air.toml"
+if ! DICTCORE_VERSION="$dictcore_version" DICTCORE_COMMAND="$debug_command" docker compose up -d --wait --wait-timeout 90 dictcore; then
 	docker compose logs --tail=30 dictcore >&2
 	exit 1
 fi

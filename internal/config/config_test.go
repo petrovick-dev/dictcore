@@ -14,7 +14,7 @@ const testConfig = `{
     "master": {"host": "write.example.test", "port": 3306, "user": "writer", "password": "test-write"},
     "replica": {"host": "read.example.test", "port": 3307, "user": "reader", "password": "test-read"}
   },
-  "logger": {"level": "info", "opensearch": {"url": "https://search:9200", "index": "dictcore", "username": "logger", "password": "secret"}}
+  "logger": {"level": "info"}
 }`
 
 func TestLoadReadsJSONConfig(t *testing.T) {
@@ -22,7 +22,7 @@ func TestLoadReadsJSONConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.HTTP.Port != 8080 || got.MySQL.Database != "cars" || got.Logger.OpenSearch.Index != "dictcore" {
+	if got.HTTP.Port != 8080 || got.MySQL.Database != "cars" || got.Logger.Level != "info" {
 		t.Fatal("unexpected configuration")
 	}
 	if got.MySQL.Master != (MySQLEndpoint{Host: "write.example.test", Port: 3306, User: "writer", Password: "test-write"}) {
@@ -67,10 +67,12 @@ func TestLoadRejectsMissingOrMultipleMySQLEndpoints(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownFields(t *testing.T) {
-	path := writeConfig(t, `{"unknown": true}`)
-	if _, err := Load(path); err == nil {
-		t.Fatal("expected unknown field error")
+func TestLoadIgnoresUnknownFields(t *testing.T) {
+	contents := strings.Replace(testConfig,
+		`  "logger": {"level": "info"}`,
+		`  "logger": {"level": "info"}, "unknown": true`, 1)
+	if _, err := Load(writeConfig(t, contents)); err != nil {
+		t.Fatalf("unexpected error for unknown field: %v", err)
 	}
 }
 

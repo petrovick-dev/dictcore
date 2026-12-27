@@ -18,12 +18,6 @@
     }
   },
   "logger": {
-    "level": "info",
-    "opensearch": {
-      "url": "http://opensearch:9200",
-      "index": "dictcore-logs",
-      "username": "",
-      "password": ""
-    }
+    "level": "info"
   }
 }

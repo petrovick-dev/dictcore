@@ -1,5 +1,4 @@
-// Package httpapi provides the HTTP API for car operations.
-package httpapi
+package carapi
 
 import (
 	"context"
@@ -7,120 +6,96 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
-	"github.com/petrovick-dev/dictcore/car"
+	domaincar "github.com/petrovick-dev/dictcore/car"
+	"github.com/petrovick-dev/dictcore/internal/httpapi/middleware"
+	pixlogger "github.com/petrovick-dev/pix-logger"
 )
 
-// Service provides the car operations used by the HTTP handler.
+// Service is the application service required by the Car HTTP adapter.
 type Service interface {
-	// Create creates a car.
-	Create(context.Context, car.Car) (car.Car, error)
-	// Get retrieves a car by identifier.
-	Get(context.Context, string) (car.Car, error)
-	// List retrieves all cars.
-	List(context.Context) ([]car.Car, error)
-	// Update updates a car by identifier.
-	Update(context.Context, string, car.Car) (car.Car, error)
-	// Delete deletes a car by identifier.
+	Create(context.Context, domaincar.Car) (domaincar.Car, error)
+	Get(context.Context, string) (domaincar.Car, error)
+	List(context.Context) ([]domaincar.Car, error)
+	Update(context.Context, string, domaincar.Car) (domaincar.Car, error)
 	Delete(context.Context, string) error
 }
 
-// Handler serves the car HTTP API.
+// Handler contains only the Car resource adapter.
 type Handler struct{ service Service }
 
-// New returns an HTTP handler backed by the given service.
-func New(service Service) http.Handler {
-	return &Handler{service: service}
-}
-
-// ServeHTTP handles HTTP requests for the car API.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	path := strings.Trim(r.URL.Path, "/")
-	parts := strings.Split(path, "/")
-	if path == "cars" {
-		if r.Method == http.MethodPost {
-			h.create(w, r)
-			return
-		}
-		if r.Method == http.MethodGet {
-			h.list(w, r)
-			return
-		}
-		methodNotAllowed(w)
-		return
-	}
-	if len(parts) == 2 && parts[0] == "cars" && parts[1] != "" {
-		switch r.Method {
-		case http.MethodGet:
-			h.get(w, r, parts[1])
-		case http.MethodPut:
-			h.update(w, r, parts[1])
-		case http.MethodDelete:
-			h.delete(w, r, parts[1])
-		default:
-			methodNotAllowed(w)
-		}
-		return
-	}
-	writeError(w, http.StatusNotFound, "resource not found")
-}
+func New(service Service) *Handler { return &Handler{service: service} }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
-	var value car.Car
+	logger := middleware.LoggerFromContext(r.Context())
+	var value domaincar.Car
 	if err := decodeJSON(r, &value); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 	if value.ID != "" {
-		writeError(w, http.StatusBadRequest, car.ErrInvalidCar.Error())
+		writeError(w, http.StatusBadRequest, domaincar.ErrInvalidCar.Error())
 		return
 	}
 	created, err := h.service.Create(r.Context(), value)
 	if err != nil {
+		_ = logger.Error("HTTP request error", pixlogger.Fields{"err": err})
 		handleError(w, err)
 		return
 	}
+	_ = logger.Info("Car created", pixlogger.Fields{"carId": created.ID})
 	writeJSON(w, http.StatusCreated, created)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	logger := middleware.LoggerFromContext(r.Context())
 	values, err := h.service.List(r.Context())
 	if err != nil {
+		_ = logger.Error("HTTP request error", pixlogger.Fields{"err": err})
 		handleError(w, err)
 		return
 	}
+	_ = logger.Info("Cars listed", pixlogger.Fields{"count": len(values)})
 	writeJSON(w, http.StatusOK, values)
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, id string) {
+	logger := middleware.LoggerFromContext(r.Context())
 	value, err := h.service.Get(r.Context(), id)
 	if err != nil {
+		_ = logger.Error("HTTP request error", pixlogger.Fields{"err": err})
 		handleError(w, err)
 		return
 	}
+	_ = logger.Info("Car retrieved", pixlogger.Fields{"carId": id})
 	writeJSON(w, http.StatusOK, value)
 }
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, id string) {
-	var value car.Car
+	logger := middleware.LoggerFromContext(r.Context())
+	var value domaincar.Car
 	if err := decodeJSON(r, &value); err != nil || value.ID != "" {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 	updated, err := h.service.Update(r.Context(), id, value)
 	if err != nil {
+		_ = logger.Error("HTTP request error", pixlogger.Fields{"err": err})
 		handleError(w, err)
 		return
 	}
+	_ = logger.Info("Car updated", pixlogger.Fields{"carId": id})
 	writeJSON(w, http.StatusOK, updated)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, id string) {
+	logger := middleware.LoggerFromContext(r.Context())
 	if err := h.service.Delete(r.Context(), id); err != nil {
+		_ = logger.Error("HTTP request error", pixlogger.Fields{"err": err})
 		handleError(w, err)
 		return
 	}
+	_ = logger.Info("Car deleted", pixlogger.Fields{"carId": id})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -141,17 +116,13 @@ func decodeJSON(r *http.Request, destination any) error {
 
 func handleError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, car.ErrInvalidCar), errors.Is(err, car.ErrInvalidID):
+	case errors.Is(err, domaincar.ErrInvalidCar), errors.Is(err, domaincar.ErrInvalidID):
 		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, car.ErrNotFound):
+	case errors.Is(err, domaincar.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal server error")
 	}
-}
-
-func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusBadRequest, "method not allowed")
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

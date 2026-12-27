@@ -30,6 +30,11 @@
 
 ## Validação
 
+- Comandos da toolchain Go (`go test`, `go test -race`, `go vet`, `gofmt`,
+  `go build` e similares) jamais devem ser executados diretamente no host.
+  Execute-os dentro do contêiner Docker do projeto, por exemplo com
+  `docker compose run --rm --no-deps dictcore <comando>`, depois de construir a
+  imagem quando necessário.
 - Use o `Makefile` do projeto para preparar, construir e executar a aplicação.
   Para validar o debug, rode `make down build down setup down debug logs`.
   Confirme em outro terminal que `POST /cars` retorna 201 e que

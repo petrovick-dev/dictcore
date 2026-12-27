@@ -16,7 +16,10 @@ Na primeira execução, rode `make setup` e confira as credenciais locais em
 `config.json`. O script cria esse arquivo a partir de `config.example.json`
 apenas se ele estiver ausente. O exemplo contém valores fictícios. O arquivo
 local é ignorado pelo Git e fica fora da imagem. A aplicação lê apenas esse
-JSON, que também contém a porta HTTP e as configurações do logger.
+JSON, que também contém a porta HTTP e o nível do logger. A versão da
+aplicação vem do Git no build. O
+`dictcore` escolhe `os.Stdout` como `io.Writer`; Firehose não é configurado
+nesta aplicação.
 
 ### Leitura e escrita no MySQL
 
@@ -50,8 +53,10 @@ make down build down setup down debug logs
 ```
 
 A API inicia com o Delve dentro do Docker e atende antes de o editor se
-conectar. O comando `make logs` acompanha a saída da aplicação. Use outro
-terminal para criar um carro sintético e consultá-lo pelo ID da resposta.
+conectar. O `make debug` também fica em modo watch: alterações em arquivos
+`.go`, `.json` ou `.toml` recompilam o binário de debug e reiniciam o Delve
+automaticamente. O comando `make logs` acompanha a saída da aplicação. Use
+outro terminal para criar um carro sintético e consultá-lo pelo ID da resposta.
 
 ```sh
 curl -i http://localhost:8080/cars \
@@ -66,8 +71,7 @@ No MySQL local compartilhado, o cadastro retorna `201 Created` e a consulta reto
 No VS Code, abra a pasta `dictcore`, use a extensão Go e pressione **F5**
 com **Debug dictcore** selecionado. A tarefa executa `make debug` e conecta
 ao Delve em `127.0.0.1:40000`. Se o serviço já estiver em debug, a sessão
-usa o mesmo contêiner. Para recompilar alterações no código, use
-`make down debug`. Ao encerrar a sessão, a API continua ativa.
+usa o mesmo contêiner. Ao encerrar a sessão, a API continua ativa.
 
 | Comando | Efeito |
 | --- | --- |
@@ -75,7 +79,7 @@ usa o mesmo contêiner. Para recompilar alterações no código, use
 | `make build` | Constrói a imagem de desenvolvimento com Docker Compose. |
 | `make setup` | Prepara o arquivo local e verifica o Compose e a rede. |
 | `make up` | Inicia a API sem o depurador. |
-| `make debug` | Inicia a API com o Delve e verifica `GET /cars`. |
+| `make debug` | Inicia a API com Delve em modo watch e verifica `GET /cars`. |
 | `make logs` | Acompanha os logs do serviço nos dois modos. |
 
 ## Teste de integração MySQL
@@ -91,7 +95,7 @@ aguarda a propagação dos dados dentro do prazo total de dez segundos.
 ```sh
 cp -n config.test.example.json internal/persistence/mysql/config.test.json
 # Preencha os dados do banco de teste no arquivo criado.
-go test -count=1 -v ./internal/persistence/mysql
+docker compose run --rm --no-deps dictcore go test -count=1 -v ./internal/persistence/mysql
 ```
 
 O arquivo de exemplo contém apenas valores fictícios. Se `config.test.json`

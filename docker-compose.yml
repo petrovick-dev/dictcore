@@ -9,9 +9,13 @@ services:
       context: .
       dockerfile: Dockerfile
       target: dev
+      args:
+        DICTCORE_VERSION: ${DICTCORE_VERSION:-dev}
     container_name: dictcore
     working_dir: /workspace
     command: ${DICTCORE_COMMAND:-go run ./cmd/dictcore ./config.json}
+    environment:
+      DICTCORE_VERSION: ${DICTCORE_VERSION:-dev}
     volumes:
       - .:/workspace:ro
     networks:
